@@ -41,7 +41,7 @@ SENSITIVE_VALUE_PATTERNS = (
 MONEY_PATTERN = re.compile(
     r"(?<![\w.])(?:(?:AUD\s*|\$\s*)"
     r"(?P<prefix>\d+(?:,\d{3})*(?:\.\d{1,2})?)|"
-    r"(?P<suffix>\d+(?:,\d{3})*(?:\.\d{1,2})?)\s*AUD)(?![\w.])",
+    r"(?P<suffix>\d+(?:,\d{3})*(?:\.\d{1,2})?)\s*AUD)(?!\w|\.\d)",
     re.I,
 )
 

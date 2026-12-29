@@ -1,3 +1,4 @@
+import shutil
 import uuid
 from typing import Any, Literal
 
@@ -33,6 +34,7 @@ from copilot.handoff import (
     HandoffNotFoundError,
     HandoffPolicyError,
 )
+from copilot.zendesk_adapter import ZendeskCLIAdapter
 from copilot.zendesk_ingestion import load_controlled_ingestion
 
 router = APIRouter()
@@ -72,16 +74,21 @@ async def healthz() -> dict[str, str]:
 
 @router.get("/readyz", tags=["operations"])
 async def readyz(
+    response: Response,
     settings: SettingsDep,
     service: ServiceDep,
     store: StoreDep,
 ) -> dict[str, Any]:
     cases = await store.list_cases()
+    if not cases:
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
     return {
         "status": "ready" if cases else "degraded",
         "environment": settings.environment,
         "case_count": len(cases),
         "runtime_provider": service.provider.name,
+        "zendesk_available": shutil.which(str(settings.zendesk_cli_path)) is not None,
+        "handoff_enabled": settings.handoff_enabled,
     }
 
 
@@ -124,11 +131,14 @@ async def create_suggestion(
     "/cases/{case_id}/suggestions/latest",
     response_model=Suggestion,
     tags=["suggestions"],
+    responses={204: {"description": "No suggestion yet for this case"}},
 )
-async def latest_suggestion(case_id: str, store: StoreDep) -> Suggestion:
+async def latest_suggestion(case_id: str, store: StoreDep) -> Suggestion | Response:
     suggestion = await store.get_suggestion(case_id)
     if suggestion is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Suggestion not generated")
+        if await store.get_case(case_id) is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Case not found")
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
     return suggestion
 
 
@@ -264,8 +274,14 @@ async def ingest_controlled_zendesk_ticket(
     }
 
 
+def _require_zendesk_cli(adapter: ZendeskCLIAdapter) -> None:
+    if not shutil.which(str(adapter.binary)):
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Zendesk CLI is unavailable.")
+
+
 @protected.get("/integrations/zendesk/status", tags=["integrations"])
 async def zendesk_status(adapter: ZendeskDep) -> dict[str, Any]:
+    _require_zendesk_cli(adapter)
     return (await adapter.status()).model_dump()
 
 
@@ -274,6 +290,7 @@ async def zendesk_inventory(
     adapter: ZendeskDep,
     page_size: int = Query(default=25, ge=1, le=100),
 ) -> dict[str, Any]:
+    _require_zendesk_cli(adapter)
     return await adapter.inventory(page_size=page_size)
 
 

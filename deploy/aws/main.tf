@@ -295,7 +295,7 @@ resource "aws_lb_target_group" "api" {
 
   health_check {
     enabled             = true
-    path                = "/v1/healthz"
+    path                = "/v1/readyz"
     matcher             = "200"
     interval            = 30
     healthy_threshold   = 2
@@ -419,6 +419,13 @@ resource "aws_ecs_task_definition" "api" {
   execution_role_arn       = aws_iam_role.execution.arn
   task_role_arn            = aws_iam_role.api_task.arn
 
+  lifecycle {
+    precondition {
+      condition     = !var.handoff_enabled || length(var.zendesk_handoff_allowed_ticket_ids) > 0
+      error_message = "Enable handoffs only with an explicit Zendesk ticket allowlist."
+    }
+  }
+
   container_definitions = jsonencode([
     {
       name                   = "init-api-tmp"
@@ -468,10 +475,9 @@ resource "aws_ecs_task_definition" "api" {
         { name = "COPILOT_DATABASE_HOST", value = aws_db_instance.database.address },
         { name = "COPILOT_DATABASE_PORT", value = tostring(aws_db_instance.database.port) },
         { name = "COPILOT_DATABASE_NAME", value = aws_db_instance.database.db_name },
-        { name = "COPILOT_RUN_MIGRATIONS", value = "false" },
         { name = "COPILOT_ZENDESK_CLI_PATH", value = "/usr/local/bin/zendesk-cli" },
         { name = "COPILOT_ZENDESK_SUBDOMAIN", value = var.zendesk_subdomain },
-        { name = "COPILOT_HANDOFF_ENABLED", value = "true" },
+        { name = "COPILOT_HANDOFF_ENABLED", value = tostring(var.handoff_enabled) },
         { name = "COPILOT_ZENDESK_HANDOFF_ALLOWED_TICKET_IDS", value = jsonencode(var.zendesk_handoff_allowed_ticket_ids) },
         { name = "COPILOT_ZENDESK_ESCALATION_TAG", value = "engineering_escalation_approved" },
         { name = "COPILOT_JIRA_PROJECT_KEY", value = var.jira_project_key },
@@ -525,7 +531,7 @@ resource "aws_ecs_task_definition" "api" {
       healthCheck = {
         command = [
           "CMD-SHELL",
-          "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/v1/healthz', timeout=2)\"",
+          "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/v1/readyz', timeout=2)\"",
         ]
         interval    = 30
         timeout     = 5
@@ -554,8 +560,8 @@ resource "aws_ecs_task_definition" "migration" {
     image                  = var.api_image_uri
     essential              = true
     readonlyRootFilesystem = true
-    entryPoint             = ["/app/.venv/bin/python"]
-    command                = ["/app/scripts/run-production-migrations.py"]
+    entryPoint             = ["/app/.venv/bin/alembic"]
+    command                = ["upgrade", "head"]
     environment = [
       { name = "COPILOT_DATABASE_HOST", value = aws_db_instance.database.address },
       { name = "COPILOT_DATABASE_PORT", value = tostring(aws_db_instance.database.port) },
@@ -570,10 +576,6 @@ resource "aws_ecs_task_definition" "migration" {
       {
         name      = "COPILOT_DATABASE_APP_USER"
         valueFrom = "${var.database_app_secret_arn}:username::"
-      },
-      {
-        name      = "COPILOT_DATABASE_APP_PASSWORD"
-        valueFrom = "${var.database_app_secret_arn}:password::"
       },
     ]
     logConfiguration = {

@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 728 378" width="728" height="378" role="img" aria-labelledby="title desc">
+  <title id="title">How the 40 synthetic tickets were routed</title>
+  <desc id="desc">Each ticket is matched to up to three article chunks. Policy allows 28 private drafts, sends 9 cases to a specialist and blocks 3. Only the draft path calls a provider. All 40 decisions require review.</desc>
+  <rect x=".5" y=".5" width="727" height="377" fill="#f1f3f3" stroke="#b3babb"/>
+  <g font-family="Helvetica Neue, Helvetica, Arial, sans-serif" fill="#121617" font-size="23">
+    <text x="36" y="35" font-weight="650" font-size="24" letter-spacing="-.5">40 synthetic support cases</text>
+    <text x="692" y="34" text-anchor="end" font-family="SFMono-Regular, Consolas, monospace" font-size="17" font-weight="600" letter-spacing="1.3" fill="#354d59">SM SYSTEMS</text>
+    <path d="M36 51H692" stroke="#a2abad"/>
+    <g text-anchor="middle">
+      <rect x="36" y="72" width="656" height="50" fill="#d9e3e7"/>
+      <text x="134" y="105" font-weight="600">Ticket</text>
+      <text x="364" y="105" font-weight="600">Retrieval</text>
+      <text x="594" y="105" font-weight="600">Policy</text>
+      <g stroke="#354d59" stroke-width="2.5" fill="none">
+        <path d="M212 97H262M253 89L262 97L253 105M466 97H516M507 89L516 97L507 105"/>
+        <path d="M594 122V144H146V161M364 144V161M582 144V161"/>
+      </g>
+      <rect x="36" y="161" width="220" height="62" fill="#283c46"/>
+      <rect x="258" y="161" width="212" height="62" fill="#d9e3e7"/>
+      <rect x="472" y="161" width="220" height="62" fill="#d9e3e7"/>
+      <g font-size="25" font-weight="650">
+        <text x="146" y="201" fill="#fff">28 drafts</text>
+        <text x="364" y="201">9 escalations</text>
+        <text x="582" y="201">3 blocks</text>
+      </g>
+      <g font-size="21" fill="#384345">
+        <text x="146" y="258">Provider returns</text>
+        <text x="146" y="284">a cited draft</text>
+        <text x="364" y="258">Specialist review</text>
+        <text x="364" y="284">without a draft</text>
+        <text x="582" y="258">Safety rule stops</text>
+        <text x="582" y="284">generation</text>
+      </g>
+      <path d="M36 312H692" stroke="#a2abad"/>
+      <text x="364" y="351" font-weight="600">Every decision requires human review</text>
+    </g>
+  </g>
+</svg>

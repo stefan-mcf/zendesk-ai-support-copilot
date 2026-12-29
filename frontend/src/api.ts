@@ -1,5 +1,7 @@
 import type {
+  AuditEvent,
   EngineeringHandoff,
+  Runtime,
   EvaluationReport,
   Suggestion,
   SupportCase,
@@ -25,7 +27,7 @@ async function requestOrNull<T>(path: string): Promise<T | null> {
   const response = await fetch(`${API_BASE}/v1${path}`, {
     headers: { "Content-Type": "application/json" },
   });
-  if (response.status === 404) return null;
+  if (response.status === 204 || response.status === 404) return null;
   if (!response.ok) {
     const payload = (await response.json().catch(() => null)) as
       | { detail?: string }
@@ -36,7 +38,18 @@ async function requestOrNull<T>(path: string): Promise<T | null> {
 }
 
 export const api = {
-  listCases: () => request<SupportCase[]>("/cases"),
+  loadQueue: async () => {
+    const [cases, runtime] = await Promise.all([
+      request<SupportCase[]>("/cases"),
+      request<Runtime>("/readyz"),
+    ]);
+    cases.sort((a, b) => a.id.localeCompare(b.id, "en", { numeric: true }));
+    return { cases, runtime };
+  },
+  latest: (caseId: string) =>
+    requestOrNull<Suggestion>(`/cases/${encodeURIComponent(caseId)}/suggestions/latest`),
+  audit: (caseId: string) =>
+    request<AuditEvent[]>(`/cases/${encodeURIComponent(caseId)}/audit`),
   createSuggestion: (caseId: string) =>
     request<Suggestion>(`/cases/${encodeURIComponent(caseId)}/suggestions`, {
       method: "POST",

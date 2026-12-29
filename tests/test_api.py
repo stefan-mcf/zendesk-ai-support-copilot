@@ -1,5 +1,7 @@
 from pathlib import Path
+from unittest.mock import AsyncMock
 
+import pytest
 from fastapi.testclient import TestClient
 
 from copilot.api.main import create_app
@@ -12,6 +14,8 @@ def test_health_and_case_workflow(client: TestClient) -> None:
     health = client.get("/v1/healthz")
     ready = client.get("/v1/readyz")
     cases = client.get("/v1/cases")
+    assert client.get("/v1/cases/S1/suggestions/latest").status_code == 204
+    assert client.get("/v1/cases/missing/suggestions/latest").status_code == 404
     suggestion = client.post("/v1/cases/S1/suggestions")
     latest = client.get("/v1/cases/S1/suggestions/latest")
     audit = client.get("/v1/cases/S1/audit")
@@ -180,3 +184,34 @@ def test_sidebar_to_jira_handoff_requires_tokens_and_closes_loop() -> None:
     assert unauthenticated_callback.status_code == 401
     assert completed.json()["status"] == "completed"
     assert completed.json()["jira_issue_key"] == "SUP-12"
+
+
+@pytest.mark.parametrize(
+    ("case_id", "guidance"),
+    [
+        ("S27", "retained for 30 days"),
+        ("S23", "Follow cursor pagination"),
+        ("S9", "timestamp and error code"),
+    ],
+)
+def test_private_draft_includes_the_requested_detail(
+    client: TestClient, case_id: str, guidance: str
+) -> None:
+    draft = client.post(f"/v1/cases/{case_id}/suggestions").json()["draft"]
+    assert guidance in draft
+
+
+def test_empty_store_is_alive_but_not_ready(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = client.app
+    assert hasattr(app, "state")
+    monkeypatch.setattr(app.state.store, "list_cases", AsyncMock(return_value=[]))
+    assert client.get("/v1/healthz").status_code == 200
+    assert client.get("/v1/readyz").status_code == 503
+
+
+def test_missing_cli_has_explicit_status(client: TestClient) -> None:
+    assert client.get("/v1/readyz").json()["zendesk_available"] is False
+    assert client.get("/v1/integrations/zendesk/status").status_code == 503
+    assert client.get("/v1/integrations/zendesk/inventory").status_code == 503

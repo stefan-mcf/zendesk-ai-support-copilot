@@ -1,7 +1,6 @@
 import hashlib
 import math
 import re
-from collections import Counter
 
 from copilot.domain import Citation, KnowledgeChunk, KnowledgeDocument
 
@@ -54,15 +53,16 @@ class HybridRetriever:
 
     def search(self, query: str, limit: int = 3) -> list[Citation]:
         query_tokens = tokenize(query)
-        query_counts = Counter(query_tokens)
+        query_terms = set(query_tokens)
         query_vector = hash_vector(query_tokens)
         scored: list[tuple[float, KnowledgeChunk]] = []
         for chunk in self._chunks:
-            chunk_counts = Counter(chunk.tokens)
-            overlap = sum(min(count, chunk_counts[token]) for token, count in query_counts.items())
-            lexical = overlap / max(1, len(set(query_tokens)))
-            semantic = max(0.0, cosine(query_vector, chunk.vector))
-            score = min(1.0, 0.72 * lexical + 0.28 * semantic)
+            overlap = query_terms.intersection(chunk.tokens)
+            if not overlap:
+                continue
+            lexical = len(overlap) / len(query_terms)
+            similarity = max(0.0, cosine(query_vector, chunk.vector))
+            score = min(1.0, 0.72 * lexical + 0.28 * similarity)
             if score > 0:
                 scored.append((score, chunk))
         scored.sort(key=lambda item: (-item[0], item[1].document_id, item[1].position))
@@ -72,7 +72,7 @@ class HybridRetriever:
                 chunk_id=chunk.id,
                 title=chunk.title,
                 score=round(score, 4),
-                excerpt=chunk.text[:240],
+                excerpt=chunk.text,
             )
             for score, chunk in scored[:limit]
         ]

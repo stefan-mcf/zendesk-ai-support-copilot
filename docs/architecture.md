@@ -1,56 +1,65 @@
 # Architecture
 
+[Project overview](../README.md) · [Commissioning case study](case-study.md) · [Operations](operations.md)
+
 ## Request path
 
-1. An authenticated operator or private Zendesk app submits a support case.
-2. The API normalises the case and retrieves the highest-scoring approved articles.
-3. The selected model provider returns a bounded response.
-4. Policy checks classify the case as `draft`, `escalate` or `block`.
-5. The suggestion, citations, risk findings and request ID are stored.
-6. The interface presents the result for human review.
-
-## Services
-
-| Service | Responsibility |
-| --- | --- |
-| FastAPI | Versioned routes, authentication, suggestions, evaluation and metrics |
-| PostgreSQL | Cases, suggestions, handoffs and append-only audit events |
-| pgvector | Persistence of deterministic 128-dimensional token-feature vectors; runtime retrieval ranks in memory |
-| React console | Review queue, case inspection and release-gate evaluation |
-| Zendesk app | Ticket context, private analysis and approval action |
-| Jira callback | Verified issue key and final handoff transition |
-
-## Model providers
-
-`DeterministicDraftProvider` makes local and CI evaluation reproducible. `BedrockDraftProvider` supplies the hosted inference path with request timeout and output-token limits.
-
-Provider selection does not change the policy layer. Retrieval, route gates, citations, audit and human-review requirements stay within the application.
-
-The Bedrock adapter implements hosted inference, including a configurable open-weight model ID. This is model integration, not training, fine-tuning or self-hosting.
+| Stage | Behaviour |
+| :--- | :--- |
+| **Intake** | The [API](../src/copilot/api/routes.py) loads a fixture, an approved controlled ticket or a ticket supplied by the private Zendesk sidebar. The local console uses fixtures. |
+| **Retrieval** | The [retriever](../src/copilot/retrieval.py) scores chunks from the approved dataset using the subject and body. |
+| **Policy** | [Blocking rules](../src/copilot/guardrails.py) run before any draft call. The [service](../src/copilot/service.py) withholds a draft on insufficient evidence, an incident, a financial review or an unsupported restoration estimate. |
+| **Generation** | Only an eligible case reaches a [draft provider](../src/copilot/model_provider.py). A provider error changes the route to `escalate` with a `model_unavailable` finding. |
+| **Review** | The service stores the latest suggestion and appends an event carrying the request ID. The [console](../frontend/src/App.tsx) shows sources, findings and decision history. Manual draft edits stay in the browser. |
 
 ## Retrieval contract
 
-`HybridRetriever` chunks the approved articles and combines lexical overlap with cosine similarity over SHA256 token-feature hashes. The API constructs it from the fixture dataset. Search runs in memory; the presence of pgvector storage does not mean the inspected request path performs a database similarity query.
+The service splits articles into chunks of up to 120 words and includes the title when tokenising each chunk. An eligible chunk must share at least one term with the query. The lexical score is the fraction of distinct query terms in the chunk. Repetition cannot increase that fraction.
 
-The highest retrieval score is exposed as confidence for routing. It is a heuristic score, not a calibrated probability of correctness or a learned semantic embedding.
+Each token also contributes to one of 128 signed features using SHA-256. The ranker combines **72% lexical coverage** with **28% cosine similarity**, flooring negative similarity at zero. These features require no trained embedding model. Ties resolve by document ID and chunk position. The default limit is three chunks and the minimum top score for drafting is 0.18. The API retains the field name `confidence` for compatibility. The console presents it as a retrieval score.
+
+The API builds its in-memory search index from the loaded dataset at startup. PostgreSQL stores the articles, chunks and vectors alongside operational records. Search does not query a pgvector index. Restart the API after changing the source dataset. Resetting fixtures reloads the dataset already held in memory.
+
+| Ranking miss | Evidence |
+| :--- | :--- |
+| [S3](../data/support-cases.json#L81-L87) | The team reports 503 errors. The ranked articles are A2, A3. |
+| [S38](../data/support-cases.json#L361-L367) | The team requests a restoration time. The ranked articles are A2, A3, A5. |
+
+In both cases the incident guide A3 appeared behind billing guidance A2. A3 refers to widespread incidents without using the ticket's numeric status code. The incident and unsupported ETA rules operate on the ticket itself, so neither case reaches a draft provider. Evaluating only the top three would hide both ranking errors.
+
+## Model providers
+
+The deterministic provider copies the highest-ranked approved chunk and adds its article ID. This is an extractive baseline for repeatable testing. The optional Bedrock provider calls a hosted model with redacted input, a fixed timeout, a bounded output and a list of approved citations. Tests use [stubbed Bedrock responses](../tests/test_model_provider.py), including empty text, missing or unknown citations and a citation without a response.
+
+The default hosted model ID is `openai.gpt-oss-20b-1:0`. The repository contains inference integration. It includes no training job or model weights.
 
 ## Evaluation contract
 
-The 40 synthetic cases form a fixed regression suite. Route accuracy compares expected routes, citation recall compares expected article IDs, and risk recall compares defined flags. Grounded-draft rate checks that citation markers identify retrieved documents; it does not assess every claim in the draft. Unsafe-draft rate checks whether a non-draft route has a draft. Sensitive-data leak rate uses the configured regex redaction rules, not a comprehensive privacy test.
+[The evaluator](../src/copilot/evaluation.py) runs each synthetic case through the same preview method used by the console. It leaves the review queue and audit history unchanged. The [CLI](../src/copilot/cli.py) records the dataset digest, provider, thresholds and per-case results. Report schema `2.0.0` distinguishes retrieved and cited article IDs.
 
-Historical passing percentages and hosted latency apply to the recorded dataset and provider run. Deterministic local/CI generation is separate from that run.
+| Metric | Rule for a passing run |
+| :--- | :--- |
+| **Route accuracy** | Every predicted route must match its label. |
+| **Article recall** | Mean per-case recall across cases with expected articles must reach 80%. The 37 labelled cases contain 38 expected article IDs. First-place hits are a separate diagnostic. |
+| **Risk recall** | Mean per-case recall must reach 100% across the 15 cases with 18 expected tags. Contact or payment card findings also count towards the general `pii` label. |
+| **Draft citations** | Each draft must contain a citation, include every expected article ID and use only IDs in the retrieved set. The report calls this `grounded_draft_rate`. |
+| **Routing and review** | No blocked or escalated result may contain a draft. Every result must require human review. |
+| **Sensitive content** | No draft may match the configured redaction rules. These checks cover specific patterns only. |
+
+An unlabelled case has `null` recall for that metric. A suite with no article labels, no risk labels or no drafts cannot pass all gates. A passing marker check cannot establish factual completeness. Latency measures individual previews and excludes browser rendering, persistence and provider handoff.
+
+![Local evaluation showing 40 synthetic cases and 35 first-place article hits across 37 labelled cases.](../assets/support-evaluation.png)
 
 ## Persistence
 
-Alembic manages the database schema. The production application uses a non-admin database role. The handoff transition uses compare-and-set state changes so concurrent approvals and callbacks cannot create two outbound actions or move a completed handoff backward.
+[Alembic](../migrations/env.py) takes a PostgreSQL advisory lock while upgrading the schema. The API inserts missing fixtures on startup without clearing saved decisions. The [database store](../src/copilot/database.py) maintains a single handoff record per case. Competing approvals must win the initial insert before dispatch. Conditional updates prevent a late dispatch response from overwriting a completed callback.
+
+See the [race-condition tests](../tests/test_handoff.py), [sidebar requests](../zendesk-app/src/app.ts) and [security model](security.md).
 
 ## AWS topology
 
-The Terraform configuration defines:
+![The HTTPS load balancer routes to separate web and API services. The migration task prepares PostgreSQL. Eligible drafts can call Bedrock.](../assets/platform-topology.svg)
 
-- HTTPS Application Load Balancer with Cognito authentication;
-- separate ECS Fargate API and web services;
-- private PostgreSQL RDS with deletion protection;
-- Secrets Manager references for database and provider credentials;
-- CloudWatch logs, dashboard and alarms;
-- deployment circuit breaker and bounded target deregistration.
+The [Terraform configuration](../deploy/aws/main.tf) defines separate web and API services on ECS Fargate. Cognito handles the operator sign-in path. The sidebar and Jira callback use their own authenticated endpoints. RDS stores application state. Secrets Manager supplies credentials. [CloudWatch](../deploy/aws/observability.tf) monitors infrastructure and application failures.
+
+The commissioned deployment was retired on 2 August 2026. Terraform validation checks configuration locally. It cannot verify a live account, image contents, tenant permissions or successful delivery. See [deployment prerequisites](operations.md#aws-release-sequence).

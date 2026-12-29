@@ -25,7 +25,7 @@ copilot-evaluate = "copilot.cli:main"
 dev = [
   "boto3-stubs[bedrock-runtime]>=1.40,<2",
   "mypy>=1.17,<2",
-  "pytest>=8.4,<9",
+  "pytest>=9.0.3,<10",
   "pytest-asyncio>=1.1,<2",
   "ruff>=0.12,<1",
 ]
@@ -37,10 +37,14 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/copilot"]
 
+[tool.hatch.build.targets.wheel.force-include]
+"data/support-cases.json" = "copilot/support-cases.json"
+
 [tool.pytest.ini_options]
 addopts = "-q"
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 
 [tool.ruff]
 line-length = 100

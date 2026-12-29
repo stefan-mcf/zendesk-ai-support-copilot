@@ -116,16 +116,24 @@ variable "zendesk_subdomain" {
   default = "example"
 }
 
+variable "handoff_enabled" {
+  description = "Enable only with a verified Zendesk CLI in the API image and approved ticket scope."
+  type        = bool
+  default     = false
+}
+
 variable "zendesk_handoff_allowed_ticket_ids" {
   description = "Exact Zendesk ticket IDs allowed to use the production engineering-handoff write path."
   type        = set(string)
+  default     = []
+  nullable    = false
 
   validation {
-    condition = length(var.zendesk_handoff_allowed_ticket_ids) > 0 && alltrue([
+    condition = alltrue([
       for ticket_id in var.zendesk_handoff_allowed_ticket_ids :
       can(regex("^[1-9][0-9]*$", ticket_id))
     ])
-    error_message = "Provide at least one positive Zendesk ticket ID for the handoff allowlist."
+    error_message = "Every Zendesk ticket ID must be a positive integer."
   }
 }
 

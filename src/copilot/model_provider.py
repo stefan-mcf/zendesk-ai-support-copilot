@@ -20,20 +20,13 @@ class DraftProviderError(RuntimeError):
 
 
 class DeterministicDraftProvider:
-    name = "deterministic-grounded-v1"
+    name = "deterministic-grounded-v2"
 
     def draft(self, case: SupportCase, citations: list[Citation]) -> str:
         if not citations:
             raise ValueError("citations are required for a grounded draft")
         top = citations[0]
-        safe_subject = redact_text(case.subject)
-        evidence = top.excerpt.split(".")[0].strip()
-        return (
-            f"Thanks for reporting “{safe_subject}”. "
-            f"Based on the approved guidance, {evidence.lower()}. "
-            f"If that does not resolve the issue, I’ll route it for human review. "
-            f"[{top.document_id}]"
-        )
+        return f"{redact_text(top.excerpt)} [{top.document_id}]"
 
 
 class BedrockDraftProvider:
@@ -101,6 +94,8 @@ class BedrockDraftProvider:
         actual_markers = {f"[{value}]" for value in re.findall(r"\[([A-Za-z0-9_-]+)\]", text)}
         if not actual_markers.issubset(allowed_markers):
             raise DraftProviderError("hosted model output included an unapproved citation")
+        if not re.search(r"[A-Za-z]", re.sub(r"\[[^\]]+\]", "", text)):
+            raise DraftProviderError("hosted model returned no usable text")
         return redact_text(text)
 
 

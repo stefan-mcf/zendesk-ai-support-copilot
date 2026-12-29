@@ -29,6 +29,6 @@ USER 10001:10001
 EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=20s --retries=3 \
-  CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/v1/healthz', timeout=2)"]
+  CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/v1/readyz', timeout=2)"]
 
 ENTRYPOINT ["uvicorn", "copilot.api.main:app", "--host", "0.0.0.0", "--port", "8000"]

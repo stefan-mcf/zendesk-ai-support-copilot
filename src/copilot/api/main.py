@@ -85,7 +85,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             store,
             app.state.zendesk,
         )
-        yield
+        try:
+            yield
+        finally:
+            if isinstance(store, PostgresStore):
+                await store.engine.dispose()
 
     app = FastAPI(
         title="SM Systems AI Support Copilot",

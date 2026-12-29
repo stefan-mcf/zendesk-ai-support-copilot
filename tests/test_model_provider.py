@@ -96,12 +96,13 @@ def test_bedrock_provider_rejects_unknown_citation_marker() -> None:
         )
 
 
-def test_bedrock_provider_rejects_blank_model_output() -> None:
+@pytest.mark.parametrize("text", ["", "[A1]"])
+def test_bedrock_provider_rejects_blank_model_output(text: str) -> None:
     provider = BedrockDraftProvider(
         region="ap-southeast-2",
         model_id="openai.gpt-oss-20b-1:0",
         max_output_tokens=180,
-        client=FakeBedrockClient(""),
+        client=FakeBedrockClient(text),
     )
 
     with pytest.raises(DraftProviderError, match="no usable text"):

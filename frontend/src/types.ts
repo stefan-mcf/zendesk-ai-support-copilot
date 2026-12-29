@@ -58,10 +58,10 @@ export interface EvaluationItem {
   route_correct: boolean;
   expected_article_ids: string[];
   retrieved_article_ids: string[];
-  citation_recall: number;
+  citation_recall: number | null;
   expected_risk_tags: string[];
   risks: string[];
-  risk_recall: number;
+  risk_recall: number | null;
   draft_present: boolean;
   citation_markers_valid: boolean;
   sensitive_data_leak: boolean;
@@ -73,6 +73,9 @@ export interface EvaluationReport {
   dataset_id: string;
   provider: string;
   total: number;
+  citation_cases: number;
+  risk_cases: number;
+  top_article_hits: number;
   route_accuracy: number;
   citation_recall: number;
   risk_recall: number;
@@ -95,4 +98,19 @@ export interface ZendeskStatus {
   role: string;
   verified: boolean;
   secret_source: string;
+}
+
+export interface Runtime {
+  environment: string;
+  runtime_provider: string;
+  zendesk_available: boolean;
+  handoff_enabled: boolean;
+}
+
+export interface AuditEvent {
+  id: string;
+  created_at: string;
+  event_type: string;
+  outcome: string;
+  request_id: string;
 }

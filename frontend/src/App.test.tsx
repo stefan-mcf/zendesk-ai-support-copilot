@@ -52,6 +52,21 @@ describe("App", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockImplementation((input: string) => {
+        if (input.endsWith("/readyz")) {
+          return Promise.resolve(Response.json({
+            environment: "development", runtime_provider: "deterministic-grounded-v2",
+            zendesk_available: false, handoff_enabled: false,
+          }));
+        }
+        if (input.endsWith("/suggestions/latest")) {
+          return Promise.resolve(new Response(null, { status: 204 }));
+        }
+        if (input.endsWith("/audit")) {
+          return Promise.resolve(Response.json([{
+            id: "event-1", event_type: "suggestion.generated", outcome: "draft",
+            created_at: suggestion.generated_at, request_id: "test-1",
+          }]));
+        }
         if (input.endsWith("/v1/cases")) {
           return Promise.resolve(
             new Response(JSON.stringify(cases), {
@@ -84,7 +99,7 @@ describe("App", () => {
     expect(
       await screen.findByRole("heading", { name: "Password reset still failing" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("Human-approved provider writes")).toBeInTheDocument();
+    expect(screen.getByText("Provider writes disabled")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Generate suggestion" }));
 
@@ -93,6 +108,17 @@ describe("App", () => {
       "Follow the password reset guidance. [A1]",
     );
     expect(screen.queryByRole("button", { name: /send/i })).not.toBeInTheDocument();
+    expect(screen.getAllByText("0.820")).toHaveLength(2);
+    await user.click(screen.getByText("Decision history"));
+    expect(await screen.findByText("Request test-1")).toBeInTheDocument();
+  });
+
+  it("keeps the live check disabled when the CLI is unavailable", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByText("development · deterministic-grounded-v2");
+    await user.click(screen.getByRole("tab", { name: "Integrations" }));
+    expect(screen.getByRole("button", { name: "Check Zendesk" })).toBeDisabled();
   });
 
   it("shows a retryable API error", async () => {
@@ -134,6 +160,12 @@ describe("App", () => {
       (input: string | URL | Request, init?: RequestInit) => {
         const url =
           typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        if (url.endsWith("/readyz")) {
+          return Promise.resolve(Response.json({
+            environment: "test", runtime_provider: "stub", handoff_enabled: true,
+            zendesk_available: true,
+          }));
+        }
         if (url.endsWith("/v1/cases")) {
         return Promise.resolve(
           new Response(JSON.stringify([zendeskCase]), {

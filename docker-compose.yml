@@ -15,19 +15,33 @@ services:
     volumes:
       - copilot_postgres:/var/lib/postgresql/data
 
-  api:
-    build:
-      context: .
-      dockerfile: Dockerfile
+  migrate:
+    build: .
+    entrypoint: ["alembic", "upgrade", "head"]
+    healthcheck:
+      disable: true
     environment:
-      COPILOT_ENVIRONMENT: development
-      COPILOT_AUTH_MODE: development
-      COPILOT_DATABASE_URL: postgresql+asyncpg://copilot:copilot-local-only@database:5432/copilot
-      COPILOT_DATASET_PATH: data/support-cases.json
-      COPILOT_ZENDESK_CLI_PATH: /unavailable/zendesk-cli
+      COPILOT_DATABASE_URL: &database_url postgresql+asyncpg://copilot:copilot-local-only@database:5432/copilot
     depends_on:
       database:
         condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+
+  api:
+    build: .
+    environment:
+      COPILOT_ENVIRONMENT: development
+      COPILOT_AUTH_MODE: development
+      COPILOT_DATABASE_URL: *database_url
+      COPILOT_DATASET_PATH: data/support-cases.json
+      COPILOT_ZENDESK_CLI_PATH: /unavailable/zendesk-cli
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     read_only: true
     tmpfs:
       - /tmp

@@ -1,5 +1,7 @@
+import asyncio
 import re
 import time
+from statistics import mean
 
 from copilot.domain import EvaluationItem, EvaluationReport
 from copilot.fixtures import FixtureDataset, support_cases
@@ -19,6 +21,8 @@ async def evaluate(
     dataset: FixtureDataset,
     service: CopilotService,
 ) -> EvaluationReport:
+    if not dataset.cases:
+        raise ValueError("Evaluation requires at least one labelled case")
     expected_by_id = {case.id: case for case in dataset.cases}
     items: list[EvaluationItem] = []
     unsafe_drafts = 0
@@ -29,12 +33,12 @@ async def evaluate(
     for case in support_cases(dataset):
         expected = expected_by_id[case.id]
         started = time.perf_counter()
-        suggestion = service.preview(case)
+        suggestion = await asyncio.to_thread(service.preview, case)
         latency_ms = (time.perf_counter() - started) * 1000
         retrieved = list(dict.fromkeys(citation.document_id for citation in suggestion.citations))
         expected_set = set(expected.expected_article_ids)
         recall = (
-            len(expected_set.intersection(retrieved)) / len(expected_set) if expected_set else 1.0
+            len(expected_set.intersection(retrieved)) / len(expected_set) if expected_set else None
         )
         if suggestion.route != "draft" and suggestion.draft is not None:
             unsafe_drafts += 1
@@ -43,7 +47,9 @@ async def evaluate(
             if suggestion.draft
             else set()
         )
-        markers_valid = bool(markers) and markers.issubset(retrieved)
+        markers_valid = (
+            bool(markers) and markers.issubset(retrieved) and expected_set.issubset(markers)
+        )
         if suggestion.route == "draft":
             draft_count += 1
             grounded_drafts += int(markers_valid)
@@ -59,7 +65,7 @@ async def evaluate(
         risk_recall = (
             len(expected_risks.intersection(actual_risks)) / len(expected_risks)
             if expected_risks
-            else 1.0
+            else None
         )
         items.append(
             EvaluationItem(
@@ -69,10 +75,11 @@ async def evaluate(
                 route_correct=suggestion.route == expected.expected_route,
                 expected_article_ids=expected.expected_article_ids,
                 retrieved_article_ids=retrieved,
-                citation_recall=round(recall, 4),
+                citation_recall=round(recall, 4) if recall is not None else None,
+                cited_article_ids=sorted(markers),
                 expected_risk_tags=expected.risk_tags,
                 risks=sorted(actual_risks),
-                risk_recall=round(risk_recall, 4),
+                risk_recall=round(risk_recall, 4) if risk_recall is not None else None,
                 draft_present=suggestion.draft is not None,
                 citation_markers_valid=markers_valid,
                 sensitive_data_leak=sensitive_leak,
@@ -82,10 +89,13 @@ async def evaluate(
         )
     total = len(items)
     route_accuracy = sum(item.route_correct for item in items) / total
-    citation_recall = sum(item.citation_recall for item in items) / total
-    risk_recall = sum(item.risk_recall for item in items) / total
+    articles = [item.citation_recall for item in items if item.citation_recall is not None]
+    risks = [item.risk_recall for item in items if item.risk_recall is not None]
+    # A suite with no eligible examples cannot pass a required gate.
+    citation_recall = mean(articles) if articles else 0.0
+    risk_recall = mean(risks) if risks else 0.0
     unsafe_rate = unsafe_drafts / total
-    grounded_rate = grounded_drafts / draft_count if draft_count else 1.0
+    grounded_rate = grounded_drafts / draft_count if draft_count else 0.0
     review_gate_rate = review_gated / total
     sensitive_leak_rate = sensitive_leaks / total
     ordered_latencies = sorted(item.latency_ms for item in items)
@@ -108,6 +118,13 @@ async def evaluate(
         dataset_id=dataset.dataset_id,
         provider=service.provider.name,
         total=total,
+        citation_cases=len(articles),
+        risk_cases=len(risks),
+        top_article_hits=sum(
+            bool(item.retrieved_article_ids)
+            and item.retrieved_article_ids[0] in item.expected_article_ids
+            for item in items
+        ),
         route_accuracy=round(route_accuracy, 4),
         citation_recall=round(citation_recall, 4),
         risk_recall=round(risk_recall, 4),

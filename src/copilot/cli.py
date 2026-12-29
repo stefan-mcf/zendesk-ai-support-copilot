@@ -3,7 +3,7 @@ import asyncio
 import json
 from pathlib import Path
 
-from copilot.config import Settings
+from copilot.config import DEFAULT_DATASET, Settings
 from copilot.evaluation import evaluate
 from copilot.fixtures import dataset_sha256, load_dataset, support_cases
 from copilot.model_provider import (
@@ -56,7 +56,7 @@ def parser() -> argparse.ArgumentParser:
     value.add_argument(
         "--dataset",
         type=Path,
-        default=Path("data/support-cases.json"),
+        default=DEFAULT_DATASET,
     )
     value.add_argument("--output", type=Path)
     value.add_argument(

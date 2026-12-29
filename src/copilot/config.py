@@ -1,10 +1,14 @@
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
-from urllib.parse import quote_plus
+from urllib.parse import quote
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+DEFAULT_DATASET = Path(__file__).with_name("support-cases.json")
+if not DEFAULT_DATASET.is_file():
+    DEFAULT_DATASET = Path(__file__).resolve().parents[2] / "data/support-cases.json"
 
 
 class Settings(BaseSettings):
@@ -31,7 +35,7 @@ class Settings(BaseSettings):
     database_name: str = "copilot"
     database_user: str | None = None
     database_password: str | None = None
-    dataset_path: Path = Path("data/support-cases.json")
+    dataset_path: Path = DEFAULT_DATASET
     zendesk_controlled_manifest_path: Path | None = None
     zendesk_subdomain: str = "example"
     handoff_enabled: bool = False
@@ -99,8 +103,8 @@ class Settings(BaseSettings):
             ]
         ):
             return None
-        user = quote_plus(self.database_user or "")
-        password = quote_plus(self.database_password or "")
+        user = quote(self.database_user or "", safe="")
+        password = quote(self.database_password or "", safe="")
         return (
             f"postgresql+asyncpg://{user}:{password}@{self.database_host}:"
             f"{self.database_port}/{self.database_name}"

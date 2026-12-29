@@ -1,4 +1,5 @@
 import asyncio
+import os
 from logging.config import fileConfig
 
 from alembic import context
@@ -44,6 +45,17 @@ async def run_async_migrations() -> None:
             )
             async with connection.begin():
                 await connection.run_sync(lambda _: context.run_migrations())
+                # The ECS runtime login is provisioned separately from the migration owner.
+                if app_user := os.getenv("COPILOT_DATABASE_APP_USER"):
+                    role = connection.dialect.identifier_preparer.quote_identifier(app_user)
+                    for grant in (
+                        "USAGE ON SCHEMA public",
+                        "SELECT, INSERT ON public.knowledge_documents, public.knowledge_chunks, "
+                        "public.audit_events",
+                        "SELECT, INSERT, UPDATE ON public.support_cases, public.suggestions, "
+                        "public.engineering_handoffs",
+                    ):
+                        await connection.exec_driver_sql(f"GRANT {grant} TO {role}")
         finally:
             if connection.in_transaction():
                 await connection.rollback()

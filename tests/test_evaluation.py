@@ -24,7 +24,9 @@ async def test_golden_evaluation_passes() -> None:
     report = await evaluate(dataset, service)
 
     assert report.passed
-    assert report.provider == "deterministic-grounded-v1"
+    assert report.provider == "deterministic-grounded-v2"
+    assert (report.citation_cases, report.risk_cases) == (37, 15)
+    assert report.top_article_hits == 35
     assert report.route_accuracy == 1.0
     assert report.citation_recall >= report.thresholds["citation_recall"]
     assert report.risk_recall == 1.0
@@ -37,3 +39,35 @@ async def test_golden_evaluation_passes() -> None:
     for case in support_cases(dataset):
         assert await store.get_suggestion(case.id) is None
     assert store.audit == []
+
+
+async def test_evaluation_excludes_unlabelled_cases_and_requires_expected_marker() -> None:
+    dataset = load_dataset(DATASET)
+    service = CopilotService(
+        Settings(environment="test"), MemoryStore(), HybridRetriever(dataset.articles)
+    )
+    first = dataset.cases[0]
+    block = next(item for item in dataset.cases if item.id == "S4")
+    # An incorrect expected tag and a second article are missed in just one labelled case.
+    changed = first.model_copy(
+        update={"risk_tags": ["incident"], "expected_article_ids": ["A1", "absent"]}
+    )
+    dataset.cases = [changed, block]
+    report = await evaluate(dataset, service)
+    assert not report.passed
+    assert report.items[1].citation_recall is None
+    assert report.citation_recall == 0.5
+    assert report.risk_recall == 0.5
+    assert report.items[0].cited_article_ids == ["A1"]
+    assert report.grounded_draft_rate == 0.0
+
+    dataset.cases = [first]
+    report = await evaluate(dataset, service)
+    assert report.items[0].risk_recall is None
+    assert report.risk_cases == 0
+    assert not report.passed
+
+    dataset.cases = [block]
+    report = await evaluate(dataset, service)
+    assert report.citation_cases == 0
+    assert not report.passed

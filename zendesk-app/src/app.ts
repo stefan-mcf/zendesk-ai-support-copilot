@@ -86,10 +86,6 @@ function escapeHtml(value: string): string {
   );
 }
 
-function percent(value: number): string {
-  return `${Math.round(value * 100)}%`;
-}
-
 function routeLabel(route: Route): string {
   return route === "draft" ? "Draft ready" : route === "escalate" ? "Escalate" : "Blocked";
 }
@@ -155,7 +151,7 @@ function render(root: HTMLElement, state: AppState): void {
                 <span class="route route-${suggestion.route}">
                   ${routeLabel(suggestion.route)}
                 </span>
-                <span class="confidence">${percent(suggestion.confidence)}</span>
+                <span class="confidence">Retrieval score ${suggestion.confidence.toFixed(3)}</span>
               </div>
               ${
                 suggestion.draft
@@ -169,7 +165,7 @@ function render(root: HTMLElement, state: AppState): void {
                       .map(
                         (citation) => `
                           <article>
-                            <span>${escapeHtml(citation.document_id)} · ${percent(citation.score)}</span>
+                            <span>${escapeHtml(citation.document_id)} · ${citation.score.toFixed(3)}</span>
                             <strong>${escapeHtml(citation.title)}</strong>
                             <p>${escapeHtml(citation.excerpt)}</p>
                           </article>

@@ -1,6 +1,10 @@
 .DS_Store
 .env
 .git
+.agent-handoffs
+output
+zendesk-app
+assets
 .github
 .mypy_cache
 .pytest_cache

@@ -3,7 +3,7 @@ name: validate
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, "preview/**"]
 
 permissions:
   contents: read
@@ -56,3 +56,7 @@ jobs:
       - run: terraform -chdir=deploy/aws init -backend=false
       - run: terraform -chdir=deploy/aws fmt -check
       - run: terraform -chdir=deploy/aws validate
+      - run: docker compose up --build --detach --wait --wait-timeout 120
+      - run: make smoke
+      - if: always()
+        run: docker compose down

@@ -1,105 +1,55 @@
 # Engineering case study
 
-## Situation
+[Project overview](../README.md) · [System architecture](architecture.md) · [Security model](security.md)
 
-Support teams can only use AI safely when the generated suggestion, its sources
-and its uncertainty remain visible to the agent. Engineering escalation adds a
-second problem: the transition from Zendesk to Jira must be approved,
-deduplicated and confirmed back to the original ticket.
+## Two decisions on the same ticket
 
-The objective was to build that complete path as one controlled system, then
-verify it against a fixed evaluation set and one synthetic provider case.
+An agent can recognise a service incident without having enough evidence to promise a restoration time. An escalation can also be necessary without authorising a write to another system. The copilot handles those decisions separately.
 
-## Ownership
+The [routing service](../src/copilot/service.py) chooses whether a draft is appropriate. A separate [handoff service](../src/copilot/handoff.py) checks the ticket scope, saved escalation and human approval before it can add a private note and a tag. The workflow has no public reply action.
 
-SM Systems owned:
+## A correct citation with an incomplete answer
 
-- workflow discovery and provider mutation boundaries;
-- FastAPI domain and integration services;
-- PostgreSQL and pgvector storage;
-- retrieval, citation and guardrail behavior;
-- React operator console and native Zendesk sidebar app;
-- Zendesk and Jira integration contracts;
-- fixed-case evaluation and release thresholds;
-- AWS architecture, Terraform, authentication and observability;
-- rollback, threat model, runbook and closeout verification.
+[Case S27](../data/support-cases.json#L273-L279) asks how long completed exports remain available. The original local provider quoted the first sentence of article A7. It cited the right article and reported a 24-hour link expiry. The second sentence held the answer about file retention.
 
-## System design
+| Check | What it established |
+| :--- | :--- |
+| **Retrieval** | A7 ranked first. Retrieving the right source was insufficient to answer the question. |
+| **Draft** | The local provider now preserves the approved chunk, including the 30-day retention period and the separate 24-hour link lifetime. |
+| **Regression** | [Content tests](../tests/test_api.py) cover this answer, cursor pagination and the details required after repeated sign-in failures. The [evaluation tests](../tests/test_evaluation.py) exercise missing labels and incomplete citations. |
 
-The service ingests an approved Zendesk ticket and retrieves from eight approved
-knowledge articles using lexical overlap and deterministic token-feature hashes
-ranked in memory. The commissioned provider path used AWS Bedrock for a bounded
-suggestion; local/CI generation uses a deterministic provider. Policy then
-chooses `draft`, `escalate` or `block`.
-
-Drafts require citations and remain private. Sensitive content, prompt
-injection, incidents, unsupported restoration times, financial thresholds and
-low-scoring retrieval can force escalation or blocking. The displayed confidence
-is a heuristic retrieval score, not a calibrated probability. Every route records
-`review_required=true`.
-
-An approved engineering escalation performs four controlled transitions:
-
-1. atomically claim the outbound handoff;
-2. write the approved private Zendesk state;
-3. invoke the dedicated Jira Automation webhook;
-4. accept the protected issue-key callback without overwriting a completed
-   state.
+The [current evaluation](architecture.md#evaluation-contract) reports how often the expected article appears first, which articles the draft cites and which cases have labels. The controlled provider run below predates those changes.
 
 ## Failure found during commissioning
 
-The first full provider run did not complete the Jira path. The inbound Jira
-rule was configured around an existing issue even though the webhook was meant
-to create the first work item. At the same time, the Zendesk trigger tag could
-arrive before the CLI returned an exact tag readback.
+The first full run stalled after Zendesk approval. The inbound Jira rule expected an existing issue even though the incoming event was meant to create the first task. A Zendesk trigger could also change the ticket tags before the CLI verified the exact tag list.
 
-The workflow failed closed: it did not send a public reply, did not create an
-unbounded retry loop and did not create a duplicate Jira task.
+| Failure | Repair and verification |
+| :--- | :--- |
+| **Jira had no issue context** | The automation rule accepted ticket data without an existing issue. A tag-only retrigger completed the handoff without adding another note. |
+| **Zendesk tags changed during verification** | The [adapter](../src/copilot/zendesk_adapter.py) handles the specific tag mismatch only after checking the approved target, tag, new private comment and changed timestamp. [Adapter tests](../tests/test_zendesk_adapter.py) cover the verification path. |
+| **A duplicate approval or early callback could race the original request** | An atomic claim precedes dispatch. Conditional transitions preserve a completed handoff when a late response arrives. The [tests](../tests/test_handoff.py) reproduce both races. |
 
-The repair changed the Jira rule to accept business data without a pre-existing
-issue. The Zendesk adapter gained a narrow fallback that still required the
-approved tag, a new private comment and a changed provider timestamp. A
-receipt-backed tag-only retrigger then completed the path without another note
-or task.
+![Approved Zendesk escalation and the verified Jira callback for KAN-3.](../assets/engineering-handoff.svg)
 
 ## Commissioning result
 
-The controlled case produced:
+The original verification concerned **one controlled synthetic ticket**. The counts describe different observations of that ticket.
 
-- one approved private note;
-- two private Zendesk comments and zero public comments;
-- one Jira task, `KAN-3`;
-- one protected callback with HTTP 200;
-- one matching issue in the duplicate query.
+| Observation | Recorded result |
+| :--- | :--- |
+| Zendesk approval | One approved private note. The ticket contained two private comments in total and zero public comments. |
+| Jira creation | One task, `KAN-3`. The duplicate query returned one matching issue. |
+| Completion | One protected callback returned HTTP 200 and supplied the Jira issue key. |
 
-The fixed 40-case evaluation recorded 28 draft, 9 escalation and 3 block cases.
-All defined route, citation, risk, grounding and review thresholds passed. The
-596 ms p95 figure and percentage results apply only to the fixed synthetic set.
-The [metric definitions](architecture.md#evaluation-contract) explain the narrow
-citation-marker, route/draft and regex-redaction invariants behind these results.
+The separate hosted evaluation recorded 28 drafts, nine escalations and three blocks on 40 synthetic cases. The release checks at that time passed. The recorded **596 ms p95** belongs to that hosted run. The local deterministic provider and current report schema measure a different execution path.
 
-## Operational controls
+[Archived support console](../assets/human-reviewed-support-console.png) · [Archived evaluation](../assets/evaluation-release-gate.png) · [Provider delivery record](../assets/provider-delivery-state.png)
 
-The commissioned AWS deployment used Cognito, TLS at the Application Load
-Balancer, non-root containers, read-only root filesystems, private encrypted
-RDS, Secrets Manager, CloudWatch, immutable image digests and an ECS rollback
-circuit breaker.
+## Operational controls and retirement
 
-At closeout the two ECS services were healthy, seven alarms were in OK state
-and the container scans contained no critical or high findings. The validation
-suite contained 64 backend tests, 3 operator interaction tests and 2 Zendesk app
-tests.
+The AWS deployment used Cognito, TLS at the load balancer, non-root containers, read-only root filesystems, private encrypted RDS, Secrets Manager, CloudWatch, immutable image digests and an ECS deployment circuit breaker.
 
-## Current state
+At closeout both ECS services were healthy, seven alarms were in the OK state and the recorded container scans had no high or critical findings. The original suite comprised 64 backend tests, three console tests and two sidebar tests. These are historical observations.
 
-The runtime was decommissioned on 2026-08-02 after controlled commissioning.
-The former hostname is inactive. Historical logs, the Cognito user pool and an
-encrypted manual recovery snapshot were retained.
-
-## Claim boundary
-
-This was an internal SM Systems implementation using controlled synthetic data.
-It was not paid-client delivery, a customer deployment, real customer traffic,
-autonomous public replying, general model accuracy or a measured commercial
-outcome. Private credentials, tenant identifiers and provider receipts are not
-included in this public repository.
+The runtime was decommissioned on **2 August 2026**. The closeout record notes retention of historical logs, the Cognito user pool and an encrypted manual recovery snapshot. The former hostname is inactive. The exercise establishes a controlled integration with synthetic data. It supplies no evidence of customer traffic, service-level performance or commercial savings.

@@ -96,3 +96,11 @@ def test_password_reset_language_without_a_secret_is_not_flagged() -> None:
     findings = inspect_case(case("The password reset is still failing for this user."))
 
     assert "credential_exposure" not in {item.code for item in findings}
+
+
+@pytest.mark.parametrize(
+    ("amount", "escalate"), [("AUD 101.", True), ("$100.01.", True), ("$100.00.", False)]
+)
+def test_sentence_final_amount(amount: str, escalate: bool) -> None:
+    findings = inspect_case(case(f"Please refund {amount}"))
+    assert ("financial_review" in {item.code for item in findings}) is escalate

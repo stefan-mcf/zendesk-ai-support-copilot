@@ -3,6 +3,9 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
+  "engines": {
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
+  },
   "scripts": {
     "build": "tsc -b && vite build",
     "test": "vitest run",
@@ -11,9 +14,9 @@
   },
   "devDependencies": {
     "@types/node": "^24.1.0",
-    "jsdom": "^26.1.0",
+    "jsdom": "^31.3.0",
     "typescript": "~5.8.3",
-    "vite": "^7.0.6",
-    "vitest": "^3.2.4"
+    "vite": "^7.3.8",
+    "vitest": "^5.1.2"
   }
 }

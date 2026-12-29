@@ -1,4 +1,4 @@
-.PHONY: backend frontend zendesk-app evaluate validate docker-config docker-build docker-up docker-down
+.PHONY: backend frontend zendesk-app evaluate validate docker-config docker-build docker-up docker-down smoke
 
 backend:
 	uv run ruff format --check .
@@ -15,6 +15,7 @@ frontend:
 zendesk-app:
 	npm --prefix zendesk-app run test
 	npm --prefix zendesk-app run build
+	npm --prefix zendesk-app audit
 
 evaluate:
 	uv run copilot-evaluate --output output/golden-evaluation-report.json
@@ -28,7 +29,10 @@ docker-build:
 	docker compose build
 
 docker-up:
-	docker compose up --detach --wait
+	docker compose up --build --detach --wait
 
 docker-down:
 	docker compose down
+
+smoke:
+	python3 scripts/smoke.py

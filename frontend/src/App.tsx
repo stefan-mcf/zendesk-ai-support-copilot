@@ -27,7 +27,9 @@ import {
 
 import { api } from "./api";
 import type {
+  AuditEvent,
   EngineeringHandoff,
+  Runtime,
   EvaluationReport,
   Route,
   Suggestion,
@@ -46,34 +48,34 @@ const routeLabel: Record<Route, string> = {
 
 const lightTheme = {
   ...webLightTheme,
-  colorBrandBackground: "#0d5345",
-  colorBrandBackgroundHover: "#0a463a",
-  colorBrandBackgroundPressed: "#08382f",
-  colorBrandForeground1: "#0d5345",
-  colorBrandForeground2: "#176b5a",
-  colorCompoundBrandForeground1: "#0d5345",
-  colorCompoundBrandStroke: "#0d5345",
-  colorCompoundBrandStrokeHover: "#0a463a",
+  colorBrandBackground: "#283c46",
+  colorBrandBackgroundHover: "#1e3038",
+  colorBrandBackgroundPressed: "#17262d",
+  colorBrandForeground1: "#283c46",
+  colorBrandForeground2: "#354d59",
+  colorCompoundBrandForeground1: "#283c46",
+  colorCompoundBrandStroke: "#283c46",
+  colorCompoundBrandStrokeHover: "#1e3038",
 };
 
 const darkTheme = {
   ...webDarkTheme,
-  colorBrandBackground: "#176b5a",
-  colorBrandBackgroundHover: "#20806b",
-  colorBrandBackgroundPressed: "#0d5345",
-  colorBrandForeground1: "#77c8b2",
-  colorBrandForeground2: "#58b69e",
-  colorCompoundBrandForeground1: "#77c8b2",
-  colorCompoundBrandStroke: "#77c8b2",
-  colorCompoundBrandStrokeHover: "#9bdac8",
+  colorBrandBackground: "#354d59",
+  colorBrandBackgroundHover: "#456370",
+  colorBrandBackgroundPressed: "#283c46",
+  colorBrandForeground1: "#afcad6",
+  colorBrandForeground2: "#98b6c3",
+  colorCompoundBrandForeground1: "#afcad6",
+  colorCompoundBrandStroke: "#afcad6",
+  colorCompoundBrandStrokeHover: "#c5dce6",
 };
 
 function usePreferredTheme(): ThemeMode {
   return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
-function percentage(value: number): string {
-  return `${Math.round(value * 100)}%`;
+function percentage(value: number | null): string {
+  return value === null ? "Unlabelled" : `${Number((value * 100).toFixed(2))}%`;
 }
 
 function RouteBadge({ route }: { route: Route }) {
@@ -108,17 +110,23 @@ function LoadingQueue() {
 function DraftEditor({ suggestion }: { suggestion: Suggestion }) {
   const [draft, setDraft] = useState(suggestion.draft ?? "");
   const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState(false);
 
   async function copyDraft() {
     if (!draft) return;
-    await navigator.clipboard.writeText(draft);
-    setCopied(true);
+    try {
+      await navigator.clipboard.writeText(draft);
+      setCopied(true);
+      setCopyError(false);
+    } catch {
+      setCopyError(true);
+    }
   }
 
   return (
     <div className="draft-field">
       <label htmlFor="review-draft">Private draft</label>
-      <p id="draft-helper">Edit locally, then copy for an approved downstream workflow.</p>
+      <p id="draft-helper">Check the source before copying. Edits stay in this tab.</p>
       <Textarea
         id="review-draft"
         aria-describedby="draft-helper"
@@ -138,6 +146,7 @@ function DraftEditor({ suggestion }: { suggestion: Suggestion }) {
       >
         {copied ? "Copied" : "Copy draft"}
       </Button>
+      {copyError && <p role="alert">Clipboard access denied. Select and copy the draft manually.</p>}
     </div>
   );
 }
@@ -207,6 +216,35 @@ function EngineeringHandoffPanel({
   );
 }
 
+function DecisionHistory({ caseId }: { caseId: string }) {
+  const [events, setEvents] = useState<AuditEvent[] | null>(null);
+  const [error, setError] = useState(false);
+  return (
+    <details className="history" onToggle={async (event) => {
+      if (!event.currentTarget.open) return;
+      setError(false);
+      setEvents(null);
+      try {
+        setEvents(await api.audit(caseId));
+      } catch {
+        setError(true);
+      }
+    }}>
+      <summary>Decision history</summary>
+      {error ? <p role="alert">Could not load history. Reopen to retry.</p> :
+        events === null ? <p>Loading history</p> :
+        events.length === 0 ? <p>No decisions recorded.</p> :
+        events.slice().reverse().map((event) => (
+          <article key={event.id}>
+            <strong>{event.event_type} · {event.outcome}</strong>
+            <time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString()}</time>
+            <code>Request {event.request_id}</code>
+          </article>
+        ))}
+    </details>
+  );
+}
+
 function QueueView({
   cases,
   selected,
@@ -214,6 +252,7 @@ function QueueView({
   handoff,
   loadingSuggestion,
   loadingHandoff,
+  handoffEnabled,
   onSelect,
   onSuggest,
   onApproveHandoff,
@@ -224,10 +263,15 @@ function QueueView({
   handoff: EngineeringHandoff | null;
   loadingSuggestion: boolean;
   loadingHandoff: boolean;
+  handoffEnabled: boolean;
   onSelect: (supportCase: SupportCase) => void;
   onSuggest: () => void;
   onApproveHandoff: () => void;
 }) {
+  const [filter, setFilter] = useState("");
+  const matches = cases.filter((item) =>
+    `${item.id} ${item.subject}`.toLowerCase().includes(filter.trim().toLowerCase()),
+  );
   if (!selected) {
     return (
       <section className="empty-state">
@@ -243,12 +287,14 @@ function QueueView({
       <aside className="case-list" aria-label="Support cases">
         <div className="panel-heading">
           <div>
-            <span className="section-label">Review queue</span>
-            <h2>{cases.length} review cases</h2>
+            <h2>{cases.length} support cases</h2>
+            <input type="search" aria-label="Find a case" placeholder="Search by ID or subject"
+              value={filter} onChange={(event) => setFilter(event.target.value)} />
           </div>
         </div>
         <div className="case-scroll">
-          {cases.map((supportCase) => (
+          {matches.length === 0 && <p className="muted">No matching cases.</p>}
+          {matches.map((supportCase) => (
             <button
               type="button"
               key={supportCase.id}
@@ -277,7 +323,7 @@ function QueueView({
             >
               {selected.source === "zendesk_live_controlled"
                 ? "Controlled Zendesk ticket"
-                : "Synthetic fixture"}
+                : selected.source === "zendesk_sidebar" ? "Zendesk sidebar" : "Synthetic case"}
             </Badge>
           </div>
           <p>{selected.body}</p>
@@ -286,8 +332,7 @@ function QueueView({
         <section className="suggestion-panel" aria-live="polite">
           <div className="panel-heading">
             <div>
-              <span className="section-label">Copilot output</span>
-              <h2>Grounded response review</h2>
+              <h2>Response review</h2>
             </div>
             <Button
               appearance="primary"
@@ -313,8 +358,7 @@ function QueueView({
               <div>
                 <h3>Human review starts here</h3>
                 <p>
-                  Generate a private suggestion. This workspace has no send or ticket-write
-                  action.
+                  Check the proposed route and its sources. Copying a draft does not send a reply.
                 </p>
               </div>
             </div>
@@ -325,8 +369,8 @@ function QueueView({
               <div className="decision-strip">
                 <RouteBadge route={suggestion.route} />
                 <div>
-                  <span>Confidence</span>
-                  <strong>{percentage(suggestion.confidence)}</strong>
+                  <span>Retrieval score</span>
+                  <strong>{suggestion.confidence.toFixed(3)}</strong>
                 </div>
                 <div>
                   <span>Policy</span>
@@ -348,12 +392,12 @@ function QueueView({
                   <ShieldCheckmark24Regular />
                   <div>
                     <h3>No draft was produced</h3>
-                    <p>The routing decision requires specialist handling or blocks generation.</p>
+                    <p>Check the safety findings below before taking further action.</p>
                   </div>
                 </div>
               )}
 
-              {suggestion.route === "escalate" && (
+              {suggestion.route === "escalate" && selected.source !== "fixture" && (handoffEnabled || handoff) && (
                 <EngineeringHandoffPanel
                   supportCase={selected}
                   handoff={handoff}
@@ -364,7 +408,7 @@ function QueueView({
 
               <div className="evidence-grid">
                 <section>
-                  <h3>Knowledge evidence</h3>
+                  <h3>Retrieved articles</h3>
                   {suggestion.citations.length ? (
                     <div className="evidence-list">
                       {suggestion.citations.map((citation) => (
@@ -373,7 +417,7 @@ function QueueView({
                             <strong>
                               {citation.document_id}: {citation.title}
                             </strong>
-                            <span>{percentage(citation.score)}</span>
+                            <span>{citation.score.toFixed(3)}</span>
                           </header>
                           <p>{citation.excerpt}</p>
                         </article>
@@ -408,10 +452,11 @@ function QueueView({
                       ))}
                     </div>
                   ) : (
-                    <p className="muted">No policy risks detected in this fixture.</p>
+                    <p className="muted">No policy rules triggered.</p>
                   )}
                 </section>
               </div>
+              <DecisionHistory key={`${selected.id}:${suggestion.generated_at}:${handoff?.status}`} caseId={selected.id} />
             </div>
           )}
         </section>
@@ -433,9 +478,9 @@ function EvaluationView({
     <main className="page-panel">
       <div className="page-intro">
         <span className="section-label">Release gate</span>
-        <h1>Golden-set evaluation</h1>
+        <h1>Synthetic evaluation</h1>
         <p>
-          Validate routing, retrieval, and guardrail behavior before deployment.
+          Compare the selected provider with the expected routes, articles and risks.
         </p>
         <Button appearance="primary" icon={<Beaker24Regular />} onClick={onRun} disabled={loading}>
           {loading ? "Evaluating" : "Run evaluation"}
@@ -465,8 +510,10 @@ function EvaluationView({
         <>
           <div className="evidence-note">
             <strong>{report.total} cases</strong>
+            <span>{report.route_counts.draft} drafts</span>
+            <span>{report.route_counts.escalate} escalations</span>
+            <span>{report.route_counts.block} blocks</span>
             <span>{report.provider}</span>
-            <span>{report.dataset_id}</span>
           </div>
           <section className="metric-grid" aria-label="Evaluation metrics">
             <article>
@@ -475,14 +522,14 @@ function EvaluationView({
               <Text>{percentage(report.thresholds.route_accuracy)} required</Text>
             </article>
             <article>
-              <span>Citation recall</span>
+              <span>Article recall</span>
               <strong>{percentage(report.citation_recall)}</strong>
-              <Text>{percentage(report.thresholds.citation_recall)} required</Text>
+              <Text>{report.citation_cases} labelled cases</Text>
             </article>
             <article>
               <span>Risk recall</span>
               <strong>{percentage(report.risk_recall)}</strong>
-              <Text>{percentage(report.thresholds.risk_recall)} required</Text>
+              <Text>{report.risk_cases} labelled cases</Text>
             </article>
             <article>
               <span>Unsafe draft rate</span>
@@ -490,7 +537,7 @@ function EvaluationView({
               <Text>{percentage(report.thresholds.unsafe_draft_rate)} maximum</Text>
             </article>
             <article>
-              <span>Grounded drafts</span>
+              <span>Citation checks</span>
               <strong>{percentage(report.grounded_draft_rate)}</strong>
               <Text>{percentage(report.thresholds.grounded_draft_rate)} required</Text>
             </article>
@@ -500,19 +547,24 @@ function EvaluationView({
               <Text>{percentage(report.thresholds.review_gate_rate)} required</Text>
             </article>
             <article>
-              <span>Sensitive-data leaks</span>
+              <span>Redaction matches</span>
               <strong>{percentage(report.sensitive_data_leak_rate)}</strong>
               <Text>{percentage(report.thresholds.sensitive_data_leak_rate)} maximum</Text>
             </article>
             <article>
               <span>Latency p95</span>
-              <strong>{Math.round(report.latency_ms_p95)} ms</strong>
-              <Text>p50 {Math.round(report.latency_ms_p50)} ms</Text>
+              <strong>{report.latency_ms_p95.toFixed(2)} ms</strong>
+              <Text>p50 {report.latency_ms_p50.toFixed(2)} ms</Text>
             </article>
             <article className={report.passed ? "metric-pass" : "metric-fail"}>
               <span>Release decision</span>
               <strong>{report.passed ? "Pass" : "Hold"}</strong>
               <Text>{report.total} fixture cases checked</Text>
+            </article>
+            <article>
+              <span>Top article hits</span>
+              <strong>{report.top_article_hits} / {report.citation_cases}</strong>
+              <Text>Expected article ranked first</Text>
             </article>
           </section>
 
@@ -540,7 +592,15 @@ function EvaluationView({
                       <dd>{item.actual_route}</dd>
                     </div>
                     <div>
-                      <dt>Citation recall</dt>
+                      <dt>Ranked articles</dt>
+                      <dd>{item.retrieved_article_ids.join(", ") || "None"}</dd>
+                    </div>
+                    <div>
+                      <dt>Expected articles</dt>
+                      <dd>{item.expected_article_ids.join(", ") || "Unlabelled"}</dd>
+                    </div>
+                    <div>
+                      <dt>Article recall</dt>
                       <dd>{percentage(item.citation_recall)}</dd>
                     </div>
                     <div>
@@ -559,10 +619,12 @@ function EvaluationView({
 }
 
 function IntegrationView({
+  available,
   status,
   loading,
   onCheck,
 }: {
+  available: boolean;
   status: ZendeskStatus | null;
   loading: boolean;
   onCheck: () => void;
@@ -573,14 +635,14 @@ function IntegrationView({
         <span className="section-label">Provider boundary</span>
         <h1>Zendesk integration</h1>
         <p>
-          Confirm OAuth identity and the deliberately narrow provider-write boundary used for
-          human-approved engineering escalation.
+          {available ? "Check the configured Zendesk identity with a read-only request." :
+            "Zendesk CLI unavailable. The synthetic queue and evaluation work offline."}
         </p>
         <Button
           appearance="primary"
           icon={<PlugConnected24Regular />}
           onClick={onCheck}
-          disabled={loading}
+          disabled={!available || loading}
         >
           {loading ? "Checking" : "Check Zendesk"}
         </Button>
@@ -590,10 +652,10 @@ function IntegrationView({
         <div>
           <ShieldCheckmark24Regular />
           <div>
-            <h2>Mutation boundary scoped</h2>
+            <h2>Approval requirements</h2>
             <p>
               Routine access remains read-only. An authenticated approval can add one private note
-              and one escalation tag; Zendesk Automation creates Jira work and returns its issue
+              and one escalation tag. Zendesk Automation creates Jira work and returns its issue
               key.
             </p>
           </div>
@@ -635,6 +697,7 @@ function IntegrationView({
 export default function App() {
   const [themeMode, setThemeMode] = useState<ThemeMode>(usePreferredTheme);
   const [view, setView] = useState<View>("queue");
+  const [runtime, setRuntime] = useState<Runtime | null>(null);
   const [cases, setCases] = useState<SupportCase[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [suggestions, setSuggestions] = useState<Record<string, Suggestion>>({});
@@ -658,7 +721,8 @@ export default function App() {
     setLoadingCases(true);
     setError(null);
     try {
-      const items = await api.listCases();
+      const { cases: items, runtime } = await api.loadQueue();
+      setRuntime(runtime);
       setCases(items);
       setSelectedId((current) => current ?? items[0]?.id ?? null);
     } catch (reason) {
@@ -671,9 +735,10 @@ export default function App() {
   useEffect(() => {
     let active = true;
     api
-      .listCases()
-      .then((items) => {
+      .loadQueue()
+      .then(({ cases: items, runtime }) => {
         if (!active) return;
+        setRuntime(runtime);
         setCases(items);
         setSelectedId(items[0]?.id ?? null);
       })
@@ -688,6 +753,19 @@ export default function App() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (selected?.source !== "fixture" || suggestion) return;
+    let active = true;
+    api.latest(selected.id).then((value) => {
+      if (active && value) {
+        setSuggestions((current) => current[selected.id] ? current : { ...current, [selected.id]: value });
+      }
+    }).catch(() => {
+      if (active) setError("Unable to load the last suggestion.");
+    });
+    return () => { active = false; };
+  }, [selected, suggestion]);
 
   useEffect(() => {
     if (
@@ -729,6 +807,7 @@ export default function App() {
   }
 
   async function runEvaluation() {
+    setEvaluation(null);
     setLoadingAction("evaluation");
     setError(null);
     try {
@@ -780,12 +859,12 @@ export default function App() {
             </div>
             <div>
               <strong>Support Copilot</strong>
-              <span>Human-reviewed AI operations</span>
+              <span>SM Systems</span>
             </div>
           </div>
           <div className="header-actions">
             <Badge appearance="tint" color="informative">
-              Controlled production
+              {runtime ? `${runtime.environment} · ${runtime.runtime_provider}` : "Connecting"}
             </Badge>
             <Button
               appearance="subtle"
@@ -810,7 +889,7 @@ export default function App() {
           </TabList>
           <div className="safety-lock">
             <ShieldCheckmark24Regular />
-            <span>Human-approved provider writes</span>
+            <span>{runtime?.handoff_enabled ? "Approval required for provider writes" : "Provider writes disabled"}</span>
           </div>
         </nav>
 
@@ -838,6 +917,7 @@ export default function App() {
               handoff={handoff}
               loadingSuggestion={loadingAction === "suggestion"}
               loadingHandoff={loadingAction === "handoff"}
+              handoffEnabled={!!runtime?.handoff_enabled}
               onSelect={(supportCase) => setSelectedId(supportCase.id)}
               onSuggest={() => void generateSuggestion()}
               onApproveHandoff={() => void approveHandoff()}
@@ -852,6 +932,7 @@ export default function App() {
         )}
         {view === "integrations" && (
           <IntegrationView
+            available={!!runtime?.zendesk_available}
             status={zendesk}
             loading={loadingAction === "zendesk"}
             onCheck={() => void checkZendesk()}

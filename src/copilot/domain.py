@@ -102,10 +102,11 @@ class EvaluationItem(BaseModel):
     route_correct: bool
     expected_article_ids: list[str]
     retrieved_article_ids: list[str]
-    citation_recall: float
+    citation_recall: float | None
+    cited_article_ids: list[str]
     expected_risk_tags: list[str]
     risks: list[str]
-    risk_recall: float
+    risk_recall: float | None
     draft_present: bool
     citation_markers_valid: bool
     sensitive_data_leak: bool
@@ -114,10 +115,13 @@ class EvaluationItem(BaseModel):
 
 
 class EvaluationReport(BaseModel):
-    schema_version: str = "1.0.0"
+    schema_version: str = "2.0.0"
     dataset_id: str
     provider: str
     total: int
+    citation_cases: int
+    risk_cases: int
+    top_article_hits: int
     route_accuracy: float
     citation_recall: float
     risk_recall: float

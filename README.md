@@ -12,7 +12,7 @@ The local evaluation matched **all 40 expected routes** on a fixed synthetic set
 
 ## The support decision
 
-A team reports HTTP 503 errors and asks exactly when service will return. In [case S3](data/support-cases.json#L81-L87), retrieval ranks a billing article ahead of the incident guide. The [routing policy](src/copilot/service.py) detects a widespread incident and a request for an unsupported restoration time. The agent receives both findings and **no draft**.
+A team reports HTTP 503 errors and asks exactly when service will return. In [case S3](data/support-cases.json#L81-L87), retrieval ranks a billing article ahead of the incident guide. The [risk checks](src/copilot/guardrails.py#L114-L130) flag a possible outage and a request for a restoration time. The [routing policy](src/copilot/service.py#L39-L59) marks the ticket for specialist review. The agent sees both findings and **no draft**.
 
 ![The local policy routes 28 synthetic tickets to private drafts, nine to specialists and three to a safety block. Only eligible drafts call a provider.](assets/support-routing.svg)
 
@@ -48,7 +48,13 @@ Run `make smoke` to verify the web bundle, three routes, audit records, evaluati
 
 The [retriever](src/copilot/retrieval.py) ranks up to three chunks using distinct query terms and cosine similarity over 128 signed token features. Ranking runs in memory. PostgreSQL stores the vectors with pgvector. The score measures text similarity and has no probability calibration.
 
-[Case S27](data/support-cases.json#L273-L279) exposed a gap in the original evaluation. The draft cited the right article, A7, but mentioned only the **24-hour download link**. The question asked about **30-day file retention**. The local provider now copies the complete approved chunk. [Regression tests](tests/test_api.py) check the retention period, pagination instruction and sign-in details.
+### Export retention in case S27
+
+The [ticket](data/support-cases.json#L273-L279) asks how long a completed export stays available. The first draft cited [article A7](data/support-cases.json#L49-L54) but gave only the **24-hour expiry of the download link**. The file itself remains available for **30 days**.
+
+The local provider now copies the complete approved passage. The [regression test](tests/test_api.py#L189-L201) checks that the draft includes the retention period. A correct citation alone would have let the original answer pass.
+
+### Evaluation results
 
 | Check | Local result on the fixed set |
 | :--- | :--- |
@@ -58,7 +64,9 @@ The [retriever](src/copilot/retrieval.py) ranks up to three chunks using distinc
 | **Draft citations** | All 28 drafts cited the expected article and used only retrieved article IDs. |
 | **Withheld drafts** | None of the 12 escalated or blocked cases contained a draft. The configured redaction rules found no matches in generated text. |
 
-[Inspect the evaluation screen](assets/support-evaluation.png) · [Metric definitions](docs/architecture.md#evaluation-contract) · [Evaluation tests](tests/test_evaluation.py)
+The [two ranking misses](docs/architecture.md#retrieval-contract) were S3 and S38. In both cases the incident guide ranked second and the policy withheld the draft.
+
+[Evaluation screen](assets/support-evaluation.png) · [Scoring rules](src/copilot/evaluation.py) · [Evaluation tests](tests/test_evaluation.py)
 
 These are regression results on known examples. Citation checks cannot establish that every sentence is correct. The local provider uses a deterministic extract from the article. The [Bedrock adapter](src/copilot/model_provider.py) supports hosted generation with a separate evaluation path.
 
@@ -81,14 +89,6 @@ This was a controlled provider test. The AWS deployment was retired on **2 Augus
 | **Concurrent approvals**<br>[Handoff service](src/copilot/handoff.py) | An atomic claim protects outbound dispatch. [Concurrency tests](tests/test_handoff.py) cover competing approvals and a Jira callback that arrives before dispatch returns. |
 | **Cloud delivery**<br>[Terraform](deploy/aws/main.tf) | The [AWS design](docs/architecture.md#aws-topology) separates web, API and migration tasks, with Cognito, encrypted RDS, Secrets Manager and [CloudWatch alarms](deploy/aws/observability.tf). |
 | **Release checks**<br>[GitHub Actions](.github/workflows/validate.yml) | Python tests, two TypeScript builds, synthetic evaluation, Terraform validation and the Compose smoke test run independently of live providers. |
-
-## Review in 2, 5 or 15 minutes
-
-| Time | Suggested review |
-| :--- | :--- |
-| **2 minutes** | Compare the [S27 draft](assets/support-review.png) with [article A7](data/support-cases.json#L49-L54) and the [two ranking misses](docs/architecture.md#retrieval-contract). |
-| **5 minutes** | Run the evaluation and inspect the [policy](src/copilot/guardrails.py), [provider boundary](src/copilot/model_provider.py) and [release checks](src/copilot/evaluation.py). |
-| **15 minutes** | Start the console, trace a stored decision and review the [failed handoff and recovery](docs/case-study.md) alongside the [runbook](docs/operations.md). |
 
 ## Evidence and reuse
 

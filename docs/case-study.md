@@ -34,7 +34,7 @@ The first full run stalled after Zendesk approval. The inbound Jira rule expecte
 
 ## Commissioning result
 
-The original verification concerned **one controlled synthetic ticket**. The counts describe different observations of that ticket.
+The commissioning test tracked **one controlled synthetic ticket** through Zendesk approval, Jira task creation and the callback.
 
 | Observation | Recorded result |
 | :--- | :--- |
@@ -50,6 +50,6 @@ The separate hosted evaluation recorded 28 drafts, nine escalations and three bl
 
 The AWS deployment used Cognito, TLS at the load balancer, non-root containers, read-only root filesystems, private encrypted RDS, Secrets Manager, CloudWatch, immutable image digests and an ECS deployment circuit breaker.
 
-At closeout both ECS services were healthy, seven alarms were in the OK state and the recorded container scans had no high or critical findings. The original suite comprised 64 backend tests, three console tests and two sidebar tests. These are historical observations.
+At closeout both ECS services were healthy, seven alarms were in the OK state and the recorded container scans had no high or critical findings. The original suite comprised 64 backend tests, three console tests and two sidebar tests.
 
-The runtime was decommissioned on **2 August 2026**. The closeout record notes retention of historical logs, the Cognito user pool and an encrypted manual recovery snapshot. The former hostname is inactive. The exercise establishes a controlled integration with synthetic data. It supplies no evidence of customer traffic, service-level performance or commercial savings.
+The runtime was decommissioned on **2 August 2026**. The closeout record lists what was retained at shutdown, including historical logs, the Cognito user pool and an encrypted manual recovery snapshot. The former hostname is inactive. The controlled integration test used synthetic data and provides no evidence of customer traffic, service-level performance or commercial savings.

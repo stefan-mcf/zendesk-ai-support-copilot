@@ -19,7 +19,7 @@ A team reports HTTP 503 errors and asks exactly when service will return. In [ca
 | Route | What the agent sees |
 | :--- | :--- |
 | **Draft** | A private, editable suggestion and its sources. The highest retrieval score must reach 0.18 and the ticket must clear the policy checks. |
-| **Escalate** | The reason for specialist review. Incidents, unsupported estimates, financial thresholds, insufficient evidence or a failed provider call can all withhold a draft. |
+| **Escalate** | The reason for specialist review. The copilot can withhold a draft because of an incident, an unsupported estimate, a financial threshold, insufficient evidence or a failed provider call. |
 | **Block** | A safety finding for suspected instruction overrides, credentials, protected identifiers or payment card data. Blocking takes priority over escalation. |
 
 ## Run the synthetic demo
@@ -48,7 +48,7 @@ Run `make smoke` to verify the web bundle, three routes, audit records, evaluati
 
 The [retriever](src/copilot/retrieval.py) ranks up to three chunks using distinct query terms and cosine similarity over 128 signed token features. Ranking runs in memory. PostgreSQL stores the vectors with pgvector. The score measures text similarity and has no probability calibration.
 
-[Case S27](data/support-cases.json#L273-L279) exposed a gap in the original evaluation. A valid citation to A7 accompanied a draft that mentioned only the **24-hour download link**. The question asked about **30-day file retention**. The local provider now copies the complete approved chunk. [Regression tests](tests/test_api.py) check the retention period, pagination instruction and sign-in details.
+[Case S27](data/support-cases.json#L273-L279) exposed a gap in the original evaluation. The draft cited the right article, A7, but mentioned only the **24-hour download link**. The question asked about **30-day file retention**. The local provider now copies the complete approved chunk. [Regression tests](tests/test_api.py) check the retention period, pagination instruction and sign-in details.
 
 | Check | Local result on the fixed set |
 | :--- | :--- |
